@@ -2,6 +2,10 @@
 
 Paid provider calls happen here on the operator's machine.
 Session transcript is import/exportable. Receipts stay append-only.
+
+Rejected prompts are not written into the plaintext transcript.
+Session notes stay on the local core unless a call explicitly
+shares them with an external provider.
 """
 
 from __future__ import annotations
@@ -22,6 +26,10 @@ from azai.providers import provider_status, try_named
 from azai.receipts import ReceiptLog
 
 BLEND_SOURCES = ("gpt", "grok", "venice")
+# Paid providers. Ollama is the optional local slot, not one of these.
+_EXTERNAL_MODELS = frozenset({"gpt", "grok", "venice", "blend"})
+_REDACTED_CONTENT = "[redacted]"
+_SESSION_NOTE_HEADER = "Session notes (operator-confirmed, session-only):"
 
 
 class SealedError(RuntimeError):
@@ -61,14 +69,30 @@ class Runtime:
         self._load_session()
 
     def _load_state(self) -> None:
-        if self.state_path.exists():
-            try:
-                self._state = json.loads(self.state_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                self._state = {"sealed": False}
-        else:
+        """Load the seal flag. Unreadable state fails closed (stays sealed).
+
+        A missing file is a new runtime and starts unsealed. An existing file
+        that is not a JSON object with a boolean ``sealed`` field is treated
+        as sealed and is not rewritten here. Recovery is an explicit open().
+        """
+        self._state_unreadable = False
+        if not self.state_path.exists():
             self._state = {"sealed": False}
             self._save_state()
+            return
+        try:
+            loaded = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeError):
+            self._fail_closed_state()
+            return
+        if not isinstance(loaded, dict) or not isinstance(loaded.get("sealed"), bool):
+            self._fail_closed_state()
+            return
+        self._state = loaded
+
+    def _fail_closed_state(self) -> None:
+        self._state = {"sealed": True}
+        self._state_unreadable = True
 
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps(self._state, indent=2) + "\n", encoding="utf-8")
@@ -101,6 +125,7 @@ class Runtime:
 
     def seal(self, reason: str = "operator") -> dict[str, Any]:
         self._state["sealed"] = True
+        self._state_unreadable = False
         self._save_state()
         rec = self.receipts.append("seal", "SEALED", extra={"reason": reason})
         dlog("seal", reason=reason)
@@ -108,6 +133,7 @@ class Runtime:
 
     def open(self, reason: str = "operator") -> dict[str, Any]:
         self._state["sealed"] = False
+        self._state_unreadable = False
         self._save_state()
         rec = self.receipts.append("open", "OPEN", extra={"reason": reason})
         dlog("open", reason=reason)
@@ -123,6 +149,7 @@ class Runtime:
             "service": lamb["service"],
             "overall": lamb["overall"],
             "runtime": "SEALED" if self.sealed else "OPEN",
+            "state_unreadable": self._state_unreadable,
             "receipts": chain,
             "jeeves": "LOCKED" if self.sealed else "READY",
             "providers": {
@@ -157,6 +184,13 @@ class Runtime:
         self._transcript.append(row)
         self._save_session()
 
+    def _record_rejected(self, reason: str, *, stage: str | None = None) -> None:
+        """Keep a rejection visible without storing the prompt text."""
+        extra: dict[str, Any] = {"rejected": True, "redacted": True, "reason": reason}
+        if stage:
+            extra["stage"] = stage
+        self._record("user", _REDACTED_CONTENT, **extra)
+
     def import_text(self, content: str, filename: str = "") -> dict[str, Any]:
         messages = parse_conversation(content, filename=filename)
         return self.import_messages(messages, source=filename or "import")
@@ -181,12 +215,32 @@ class Runtime:
     def export_markdown(self) -> str:
         return to_markdown(self.export_bundle())
 
-    def _blend(self, messages: list[dict[str, str]]) -> str:
+    def _external_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        share_session_notes: bool,
+    ) -> list[dict[str, str]]:
+        """Payload for a paid provider. Session notes leave only with consent."""
+        outbound: list[dict[str, str]] = []
+        for message in messages:
+            content = str(message.get("content") or "")
+            if content.startswith(_SESSION_NOTE_HEADER) and not share_session_notes:
+                continue
+            outbound.append(
+                {
+                    "role": str(message.get("role") or "user"),
+                    "content": content,
+                }
+            )
+        return outbound
+
+    def _blend(self, messages: list[dict[str, Any]], outbound: list[dict[str, str]]) -> str:
         parts: list[str] = []
         available: list[str] = []
         for name in BLEND_SOURCES:
             dlog("provider", name=name)
-            text, ok = try_named(name, messages)
+            text, ok = try_named(name, outbound)
             parts.append(f"[{name}]\n{text.strip()}")
             if ok:
                 available.append(name)
@@ -214,55 +268,61 @@ class Runtime:
         prompt: str,
         model: str = DEFAULT_MODEL,
         site_context: Any = None,
+        *,
+        share_session_notes: bool = False,
     ) -> dict[str, Any]:
         model = (model or DEFAULT_MODEL).lower().strip()
         if model not in MODELS:
             model = DEFAULT_MODEL
+        # Consent is only the boolean True. Other truthy values stay local.
+        share_notes = share_session_notes is True
         cleaned_context = sanitize_site_context(site_context)
         context_n = len(cleaned_context)
         dlog("chat", model=model, n=len(prompt or ""), site_context_n=context_n)
         if self.sealed:
-            rec = self.receipts.append("chat_blocked", "SEALED", extra={"model": model})
-            self._record("user", prompt, blocked="sealed")
+            self.receipts.append("chat_blocked", "SEALED", extra={"model": model})
+            self._record_rejected("sealed")
             raise SealedError("runtime is sealed — Jeeves locked; receipts remain readable") from None
 
         lamb_in = check_text(prompt)
         if is_fail(lamb_in):
-            rec = self.receipts.append(
+            self.receipts.append(
                 "lamb_fail_prompt",
                 "FAIL",
                 extra={"peace": lamb_in["peace"], "clarity": lamb_in["clarity"], "service": lamb_in["service"]},
             )
-            self._record("user", prompt, lamb="FAIL")
+            self._record_rejected("lamb_prompt")
             raise LambBlocked(lamb_in, "prompt")
 
-        messages = [{"role": "user", "content": prompt}]
+        messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         if self._session_memory:
             messages.insert(
                 0,
                 {
                     "role": "system",
-                    "content": "Session notes (operator-confirmed, session-only):\n"
+                    "content": _SESSION_NOTE_HEADER
+                    + "\n"
                     + "\n".join(self._session_memory[-8:]),
                 },
             )
         messages = wrap_messages(messages, site_context=cleaned_context)
+        external = self._external_messages(messages, share_session_notes=share_notes)
 
-        if model in {"local", "ollama"}:
-            content = local_reply(prompt, lamb_in, messages=messages, model=model)
-        elif model == "blend":
-            content = self._blend(messages)
-        else:
-            text, ok = try_named(model, messages)
+        if model == "blend":
+            content = self._blend(messages, external)
+        elif model in _EXTERNAL_MODELS:
+            text, ok = try_named(model, external)
             if ok:
                 content = f"[{model}]\n{text.strip()}"
             else:
                 content = local_reply(prompt, lamb_in, messages=messages, model="local") + f"\n\n({model} {text})"
+        else:
+            content = local_reply(prompt, lamb_in, messages=messages, model=model)
 
         lamb_out = check_text(content)
         if is_fail(lamb_out):
-            rec = self.receipts.append("lamb_fail_output", "FAIL", extra={"model": model})
-            self._record("user", prompt, lamb="FAIL", stage="output")
+            self.receipts.append("lamb_fail_output", "FAIL", extra={"model": model})
+            self._record_rejected("lamb_output", stage="output")
             raise LambBlocked(lamb_out, "output")
 
         rec = self.receipts.append(
@@ -311,8 +371,14 @@ class Runtime:
             if msg.get("role") == "user":
                 prompt_parts.append(str(msg.get("content") or ""))
         prompt = "\n".join(prompt_parts) or str(body.get("prompt") or "")
+        share_session_notes = azai_extra.get("share_session_notes") is True
         try:
-            result = self.chat(prompt, model=model, site_context=site_context)
+            result = self.chat(
+                prompt,
+                model=model,
+                site_context=site_context,
+                share_session_notes=share_session_notes,
+            )
         except SealedError as exc:
             return {
                 "error": {"message": str(exc), "type": "sealed", "code": "runtime_sealed"},
