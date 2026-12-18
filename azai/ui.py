@@ -26,9 +26,8 @@ from azai.config import (
     UI_HOST,
     UI_PORT,
 )
-from azai.jeeves import ollama_opt_in
-from azai.ollama import ollama_model, ollama_url
-from azai.ollama import probe as ollama_probe
+from azai.jeeves import charter_card
+from azai.mesh_llm import honesty_flags
 from azai.debug import dlog, enabled as debug_enabled, status_payload
 from azai.lamb import check_text
 from azai.providers import provider_status
@@ -49,7 +48,7 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
         "info": {
             "title": "AZAI local runtime",
             "version": __version__,
-            "summary": "True local AI: standalone local core with Ask Jeeves. Does not require Ollama or model weights. OpenAI-compatible. Not a hosted paid-key proxy. Jeeves is not sovereign.",
+            "summary": "True local AI: standalone ground-up J.E.E.V.E.S. local/mesh core. OpenAI-compatible. Not a hosted paid-key proxy. J.E.E.V.E.S. is not sovereign.",
             "description": (
                 LIMITATION
                 + " Ask Jeeves research assistant for site assistants "
@@ -75,14 +74,14 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
             "/v1/models": {
                 "get": {
                     "operationId": "azai_models",
-                    "summary": "Lists local (constitution/guide), ollama (optional slot), blend, gpt, grok, venice.",
+                    "summary": "Lists local (ground-up J.E.E.V.E.S. core), mesh (AZNet/AZExchange/AzielTether/aziel-runtime FragGate), blend, gpt, grok, venice.",
                     "responses": {"200": {"description": "OpenAI-compat model list"}},
                 }
             },
             "/v1/chat/completions": {
                 "post": {
                     "operationId": "azai_chat",
-                    "summary": "Ask Jeeves research assistant (local core). Stream accepted, returned non-stream. Optional site_context for Corpus callers. Ollama only when model=ollama or AZAI_BACKEND=ollama.",
+                    "summary": "Ask Jeeves / J.E.E.V.E.S. research assistant (ground-up local/mesh core). Stream accepted, returned non-stream. Optional site_context for Corpus callers.",
                     "requestBody": {
                         "required": True,
                         "content": {
@@ -140,14 +139,14 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
             "/v1/integrity": {
                 "get": {
                     "operationId": "azai_integrity",
-                    "summary": "Service / clarity / peace + receipt chain health.",
+                    "summary": "Peace / clarity / service + receipt chain health.",
                     "responses": {"200": {"description": "integrity"}},
                 }
             },
             "/v1/lamb-check": {
                 "post": {
                     "operationId": "azai_lamb_check",
-                    "summary": "Run Lamb Lens on {text}. No provider call.",
+                    "summary": "Run Lamb Lens (Peace → Clarity → Service) on {text} with examinable ethical reasoning. No provider call.",
                     "requestBody": {
                         "required": True,
                         "content": {"application/json": {"schema": {"type": "object"}}},
@@ -183,8 +182,84 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
                     "responses": {"200": {"description": "Ask Jeeves mode card"}},
                 }
             },
+            "/v1/charter": {
+                "get": {
+                    "operationId": "azai_charter",
+                    "summary": "Canonical J.E.E.V.E.S. Charter verbatim, Lamb Lens Peace → Clarity → Service, and honesty flags.",
+                    "responses": {"200": {"description": "J.E.E.V.E.S. charter"}},
+                }
+            },
+            "/v1/evidence": {
+                "get": {
+                    "operationId": "azai_evidence",
+                    "summary": "Open hash-chained lattice evidence trail for dissenting humans. Counts and fields come from the hash-covered payload.",
+                    "responses": {"200": {"description": "evidence trail"}},
+                }
+            },
+            "/v1/appeal": {
+                "post": {
+                    "operationId": "azai_appeal",
+                    "summary": "Record an examinable human appeal, or an override when override_requested and human_confirmed are JSON true. receipt_hash must exist in the chain.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "recorded"}, "400": {"description": "invalid input or unknown receipt_hash"}},
+                }
+            },
+            "/v1/dissent": {
+                "post": {
+                    "operationId": "azai_dissent",
+                    "summary": "Append an attributed dissenting human review to the lattice chain. receipt_hash must exist in the chain.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "recorded"}, "400": {"description": "invalid input or unknown receipt_hash"}},
+                }
+            },
+            "/v1/mesh/plan": {
+                "post": {
+                    "operationId": "azai_mesh_plan",
+                    "summary": "Plan local vs AZNet/AZExchange/AzielTether/aziel-runtime FragGate compute sharding. required_ram_mb and required_compute_units must be non-negative integers. multi_node_hardware_live=false.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "mesh plan"}, "400": {"description": "invalid required_ram_mb or required_compute_units"}},
+                }
+            },
         },
     }
+
+
+def strict_json_bool(value: Any) -> bool:
+    """True only for the JSON boolean ``true``. Strings such as "false" are False."""
+    return value is True
+
+
+def parse_non_negative_int(value: Any, default: int, name: str) -> int:
+    """Parse an optional non-negative integer. Raises ValueError with a clean message."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a non-negative integer")
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"{name} must be a non-negative integer")
+        parsed = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text.lstrip("+").isdigit():
+            raise ValueError(f"{name} must be a non-negative integer")
+        parsed = int(text)
+    else:
+        raise ValueError(f"{name} must be a non-negative integer")
+    if parsed < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return parsed
 
 
 class _State:
@@ -312,28 +387,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/health" or path == "/api/status":
             integ = self.state.runtime.integrity()
             status = provider_status()
-            if ollama_opt_in():
-                ollama = ollama_probe()
-                ollama_payload = {
-                    "required": False,
-                    "opt_in": True,
-                    "probed": True,
-                    "reachable": bool(ollama.get("reachable")),
-                    "model": ollama.get("model"),
-                    "model_present": bool(ollama.get("model_present")),
-                    "url": ollama.get("url"),
-                }
-            else:
-                ollama_payload = {
-                    "required": False,
-                    "opt_in": False,
-                    "probed": False,
-                    "reachable": False,
-                    "model": ollama_model(),
-                    "model_present": False,
-                    "url": ollama_url(),
-                    "note": "optional slot; default core does not probe Ollama",
-                }
+            mesh_honesty = honesty_flags()
             payload = {
                 "ok": True,
                 "product": "azai",
@@ -354,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
                 "lamb": integ["lamb"],
                 "integrity": integ["overall"],
                 "providers": {k: {"present": v["present"]} for k, v in status.items()},
-                "ollama": ollama_payload,
+                "honesty": mesh_honesty,
                 "limitation": LIMITATION,
                 "motto": MOTTO,
                 "sample_prompt": SAMPLE_PROMPT,
@@ -387,6 +441,12 @@ class Handler(BaseHTTPRequestHandler):
             from azai.jeeves import mode_card
 
             self._json(200, mode_card())
+            return
+        if path in ("/v1/charter", "/api/charter"):
+            self._json(200, charter_card())
+            return
+        if path in ("/v1/evidence", "/api/evidence"):
+            self._json(200, self.state.runtime.evidence_trail())
             return
         if path in ("/v1/export", "/api/export"):
             fmt = (qs.get("format") or ["json"])[0].lower()
@@ -457,5 +517,40 @@ class Handler(BaseHTTPRequestHandler):
                     confirm=bool(body.get("confirm")),
                 ),
             )
+            return
+        if path in ("/v1/appeal", "/api/appeal"):
+            res = self.state.runtime.submit_appeal(
+                receipt_hash=str(body.get("receipt_hash") or ""),
+                reviewer=str(body.get("reviewer") or ""),
+                reason=str(body.get("reason") or ""),
+                override_requested=strict_json_bool(body.get("override_requested")),
+                human_confirmed=strict_json_bool(body.get("human_confirmed")),
+            )
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path in ("/v1/dissent", "/api/dissent"):
+            res = self.state.runtime.submit_dissent(
+                receipt_hash=str(body.get("receipt_hash") or ""),
+                reviewer=str(body.get("reviewer") or ""),
+                note=str(body.get("note") or ""),
+                competing_explanation=str(body.get("competing_explanation") or ""),
+            )
+            self._json(200 if res.get("ok") else 400, res)
+            return
+        if path in ("/v1/mesh/plan", "/api/mesh/plan"):
+            try:
+                required_ram_mb = parse_non_negative_int(body.get("required_ram_mb"), 2048, "required_ram_mb")
+                required_compute_units = parse_non_negative_int(
+                    body.get("required_compute_units"), 4, "required_compute_units"
+                )
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            plan = self.state.runtime.plan_mesh(
+                str(body.get("prompt") or ""),
+                required_ram_mb=required_ram_mb,
+                required_compute_units=required_compute_units,
+            )
+            self._json(200, plan)
             return
         self._json(404, {"error": "not found"})

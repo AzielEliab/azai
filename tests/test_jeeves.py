@@ -20,7 +20,6 @@ from azai.jeeves import (
     upload_guidance,
     wrap_messages,
 )
-from azai.ollama import TEST_HOOKS
 from azai.runtime import Runtime
 
 
@@ -32,13 +31,13 @@ def test_jeeves_is_not_sovereign_and_not_gpt() -> None:
     assert "not sovereign" in low
     assert "not gpt" in low
     assert "not a new foundation model" in low
-    assert "does not require Ollama" in SYSTEM
-    assert "Service → Clarity → Peace" in SYSTEM
+    assert "THE HUMAN IS THE SOURCE" in SYSTEM
+    assert "Peace → Clarity → Service" in SYSTEM
     card = mode_card()
     assert card["base"] == "local"
     assert card["weights_required"] is False
-    assert card["ollama"] == "optional"
-    assert card["lamb_order"] == "Service → Clarity → Peace"
+    assert card["mesh_capable"] is True
+    assert card["lamb_order"] == "Peace → Clarity → Service"
     assert card["sovereign"] is False
     assert card["not_gpt"] is True
     assert card["author"] == "Aziel Eliab"
@@ -147,34 +146,14 @@ def test_site_context_drops_secrets_and_persists_nothing() -> None:
 
 
 def test_runtime_chat_site_context_count_only_in_receipt(tmp_path) -> None:
-    called = {"n": 0}
-
-    def hook(name, messages, model):
-        called["n"] += 1
-        return "from-context"
-
-    TEST_HOOKS["ollama"] = hook
-    from azai import ollama as ollama_mod
-
-    ollama_mod.TEST_PROBE = lambda: {
-        "ok": True,
-        "reachable": True,
-        "url": "http://127.0.0.1:11434",
-        "model": "llama3.2",
-        "model_present": True,
-        "models": ["llama3.2"],
-        "steps": None,
-    }
     rt = Runtime(data_dir=tmp_path)
     out = rt.chat(
         "What does the library say?",
         model="local",
         site_context=[{"title": "Florence", "summary": "Public record."}],
     )
-    assert called["n"] == 0
-    assert "from-context" not in out["content"]
     assert "Florence" in out["content"]
-    assert "JEEVES" in out["content"] or "Jeeves" in out["content"]
+    assert "J.E.E.V.E.S." in out["content"]
     assert out["ask_jeeves"] is True
     assert out["jeeves_sovereign"] is False
     assert out["site_context_n"] == 1
@@ -184,6 +163,11 @@ def test_runtime_chat_site_context_count_only_in_receipt(tmp_path) -> None:
     extra = (chat_recs[-1].get("payload") or {}).get("extra") or {}
     dumped = json.dumps(chat_recs[-1])
     assert extra.get("site_context_n") == 1
+    assert extra.get("prompt_hash")
+    assert extra.get("reply_hash")
+    assert len(extra.get("source_hashes") or []) == 1
+    assert extra.get("score_is_source") is False
+    assert extra.get("published_rewritten") is False
     assert "Florence" not in dumped
     assert "Public record" not in dumped
 

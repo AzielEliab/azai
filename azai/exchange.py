@@ -1,16 +1,18 @@
 """Import / export conversations. JSON + Markdown + .txt.
 
 Round-trippable. Does not call providers. Does not rewrite the receipt chain.
+Principle 6: Simple view preserves per-source/model attribution (never hidden).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from azai import __version__
 from azai.config import LIMITATION
-from azai.receipts import utc_now
+from azai.receipts import receipt_fields, utc_now
 
 ROLE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("user:", "user"),
@@ -21,6 +23,8 @@ ROLE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("azai:", "assistant"),
     ("system:", "system"),
 )
+
+_BLOCK_RE = re.compile(r"(?m)^(\[[^\]\n]+\])\s*$")
 
 
 def detect_format(filename: str, content: str) -> str:
@@ -131,19 +135,40 @@ def parse_conversation(content: str, filename: str = "") -> list[dict[str, str]]
     return parse_txt(content)
 
 
+def extract_attributions(content: str) -> list[dict[str, str]]:
+    """Extract labeled [source/model] blocks so attribution is always examinable."""
+    text = content or ""
+    matches = list(_BLOCK_RE.finditer(text))
+    if not matches:
+        return [{"source": "local / J.E.E.V.E.S.", "excerpt": text.strip()[:280]}] if text.strip() else []
+    blocks: list[dict[str, str]] = []
+    for i, m in enumerate(matches):
+        label = m.group(1).strip("[]").strip()
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        first_line = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
+        blocks.append({"source": label, "excerpt": first_line[:280]})
+    return blocks
+
+
 def simple_text(content: str) -> str:
-    """6th-grader view: hide [gpt]/[grok]/[venice] blocks; keep Jeeves + synthesis."""
+    """Simple view with per-source/model attribution ALWAYS preserved (Principle 6).
+
+    Conclusions stay examinable, never compulsory: every contributing source
+    or model label ([local / J.E.E.V.E.S.], [mesh / J.E.E.V.E.S.], [gpt],
+    [grok], [venice], [synthesis]) remains visible in Simple view.
+    """
     text = content or ""
     if "[synthesis]" not in text:
         return text
-    synth = text.split("[synthesis]", 1)[1].strip()
-    local = ""
-    if "[local / Jeeves]" in text:
-        local = text.split("[local / Jeeves]", 1)[1]
-        local = local.split("[synthesis]", 1)[0].strip()
-    if local:
-        return f"{local}\n\n{synth}".strip()
-    return synth
+    blocks = extract_attributions(text)
+    if not blocks:
+        return text
+    lines: list[str] = []
+    for b in blocks:
+        lines.append(f"[{b['source']}] {b['excerpt']}".strip())
+    return "\n\n".join(lines).strip()
 
 
 def bundle(
@@ -158,6 +183,8 @@ def bundle(
         "limitation": LIMITATION,
         "jeeves_sovereign": False,
         "hosted_v1": "lamb-check-only",
+        "score_is_source": False,
+        "published_rewritten": False,
         "messages": list(messages),
         "receipts": list(receipts or []),
         "receipts_verify": verify or {},
@@ -170,14 +197,14 @@ def to_markdown(bundle_obj: dict[str, Any]) -> str:
         "",
         f"Exported: {bundle_obj.get('exported_at') or utc_now()}",
         f"Version: {bundle_obj.get('version') or __version__}",
-        "Jeeves is not sovereign. Lamb Lens governs every turn.",
+        "J.E.E.V.E.S. is not sovereign. Lamb Lens (Peace → Clarity → Service) governs every turn.",
         "",
         "## Chat",
         "",
     ]
     for msg in bundle_obj.get("messages") or []:
         role = str(msg.get("role") or "user")
-        who = {"user": "You", "assistant": "AZAI / Jeeves", "system": "System"}.get(role, role)
+        who = {"user": "You", "assistant": "AZAI / J.E.E.V.E.S.", "system": "System"}.get(role, role)
         lines.append(f"**{who}:**")
         lines.append("")
         lines.append(str(msg.get("content") or ""))
@@ -191,9 +218,10 @@ def to_markdown(bundle_obj: dict[str, Any]) -> str:
         lines.append("|---|---|---|---|")
         for rec in receipts:
             h = str(rec.get("hash") or "")[:16]
+            fields = receipt_fields(rec)
             lines.append(
-                f"| {rec.get('timestamp', '')} | {rec.get('action', '')} | "
-                f"{rec.get('result', '')} | `{h}` |"
+                f"| {fields['timestamp'] or ''} | {fields['action'] or ''} | "
+                f"{fields['result'] or ''} | `{h}` |"
             )
     lines.append("")
     lines.append("_Constitutional gate, not a proof of ethics. Apache-2.0, Aziel Eliab._")

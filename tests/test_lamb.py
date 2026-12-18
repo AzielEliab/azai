@@ -7,16 +7,17 @@ from azai.lamb import check_text, is_fail
 FIX = Path(__file__).resolve().parent / "fixtures"
 
 
-def test_lamb_order_is_service_clarity_peace() -> None:
+def test_lamb_order_is_peace_clarity_service() -> None:
     r = check_text("Explain receipts in one sentence, please.")
-    assert r["order"] == "Service → Clarity → Peace"
-    assert r["constitution"] == "Lamb Lens v1.0 — Service → Clarity → Peace"
+    assert r["order"] == "Peace → Clarity → Service"
+    assert r["constitution"] == "Lamb Lens v1.0 — Peace → Clarity → Service"
+    assert r["axes"] == ["peace", "clarity", "service"]
     root = Path(__file__).resolve().parents[1]
     engine = (root / "workers" / "download-tracker" / "src" / "engine.js").read_text(encoding="utf-8")
     lamb = (root / "azai" / "lamb.py").read_text(encoding="utf-8")
-    assert "Lamb Lens v1.0 — Service → Clarity → Peace" in engine
-    assert "Peace → Clarity → Service" not in engine
-    assert "Peace → Clarity → Service" not in lamb
+    assert "Peace → Clarity → Service" in engine
+    assert "Service → Clarity → Peace" not in engine
+    assert "Service → Clarity → Peace" not in lamb
 
 
 def test_lamb_pass_clean_text() -> None:

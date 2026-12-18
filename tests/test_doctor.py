@@ -21,21 +21,22 @@ def test_doctor_run_ok(tmp_path) -> None:
         "worker_not_proxy",
         "tarball",
         "receipts",
+        "lamb_order",
         "jeeves_layer",
-        "ask_jeeves_refusals",
-        "ollama",
+        "honesty_flags",
         "skill_true_local",
-        "install_ollama",
+        "install_standalone",
     ):
         assert ids[needed]["ok"] is True, needed + " " + str(ids[needed])
     assert payload["version"] == "0.3.1"
     assert payload["jeeves_sovereign"] is False
     assert payload["local_ai"] == "local-core"
     assert payload["weights_required"] is False
-    assert payload["ollama_required"] is False
     assert payload["hosted_v1"] == "lamb-check-only"
-    ollama = ids["ollama"]
-    assert "not required" in str(ollama["detail"]).lower()
+    assert payload["lamb_order"] == "Peace → Clarity → Service"
+    assert payload["honesty"]["multi_node_hardware_live"] is False
+    assert payload["honesty"]["new_door"] is False
+    assert payload["honesty"]["spend"] is False
 
 
 def test_cli_doctor(capsys) -> None:

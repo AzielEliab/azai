@@ -1,4 +1,4 @@
-"""One-shot Ask Jeeves turn on the standalone local core (no Ollama required)."""
+"""One-shot Ask Jeeves (J.E.E.V.E.S.) turn on the standalone ground-up local core."""
 
 from azai.runtime import Runtime
 

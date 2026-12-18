@@ -1,11 +1,12 @@
-"""AZAI runtime: Lamb gate, blend, seal, memory, OpenAI-compat chat.
+"""AZAI runtime: Lamb gate (Peace → Clarity → Service), J.E.E.V.E.S. local/mesh core,
+blend, seal, memory, appeals/dissent, and OpenAI-compat chat.
 
 Paid provider calls happen here on the operator's machine.
-Session transcript is import/exportable. Receipts stay append-only.
+Session transcript is import/exportable. Receipts stay append-only and hash-chained.
 
-Rejected prompts are not written into the plaintext transcript.
-Session notes stay on the local core unless a call explicitly
-shares them with an external provider.
+Rejected prompts are not written into the plaintext transcript, while their
+SHA-256 prompt_hash and examinable ethical reasoning remain inspectable in the
+open hash-chained lattice receipt trail for dissenting human reviewers.
 """
 
 from __future__ import annotations
@@ -18,15 +19,36 @@ from typing import Any
 
 from azai.config import DEFAULT_MODEL, LIMITATION, MODELS
 from azai.debug import dlog
-from azai.exchange import bundle as make_bundle
-from azai.exchange import parse_conversation, simple_text, to_markdown
-from azai.jeeves import local_reply, sanitize_site_context, wrap_messages
+from azai.exchange import (
+    bundle as make_bundle,
+    extract_attributions,
+    parse_conversation,
+    simple_text,
+    to_markdown,
+)
+from azai.jeeves import (
+    AGENT_NO_SEND,
+    BIAS_IMMUNE,
+    HUMAN_CHECK,
+    SOVEREIGN,
+    charter_card,
+    investigate,
+    local_reply,
+    sanitize_site_context,
+    source_hashes_for,
+    wrap_messages,
+)
 from azai.lamb import check_text, is_fail
+from azai.mesh_llm import (
+    AzielRuntimeBridge,
+    MeshNode,
+    honesty_flags,
+    plan_compute_partition,
+)
 from azai.providers import provider_status, try_named
-from azai.receipts import ReceiptLog
+from azai.receipts import ReceiptLog, sha256_text
 
 BLEND_SOURCES = ("gpt", "grok", "venice")
-# Paid providers. Ollama is the optional local slot, not one of these.
 _EXTERNAL_MODELS = frozenset({"gpt", "grok", "venice", "blend"})
 _REDACTED_CONTENT = "[redacted]"
 _SESSION_NOTE_HEADER = "Session notes (operator-confirmed, session-only):"
@@ -37,12 +59,13 @@ class SealedError(RuntimeError):
 
 
 class LambBlocked(RuntimeError):
-    """Lamb Lens FAIL: turn blocked, no provider call."""
+    """Lamb Lens FAIL: turn blocked until human examines reasoning or submits appeal/override."""
 
-    def __init__(self, lamb: dict[str, Any], stage: str) -> None:
+    def __init__(self, lamb: dict[str, Any], stage: str, *, receipt_hash: str = "") -> None:
         super().__init__(f"Lamb Lens FAIL on {stage}")
         self.lamb = lamb
         self.stage = stage
+        self.receipt_hash = receipt_hash
 
 
 def resolve_data_dir(data_dir: str | None = None) -> Path:
@@ -69,12 +92,7 @@ class Runtime:
         self._load_session()
 
     def _load_state(self) -> None:
-        """Load the seal flag. Unreadable state fails closed (stays sealed).
-
-        A missing file is a new runtime and starts unsealed. An existing file
-        that is not a JSON object with a boolean ``sealed`` field is treated
-        as sealed and is not rewritten here. Recovery is an explicit open().
-        """
+        """Load the seal flag. Unreadable state fails closed (stays sealed)."""
         self._state_unreadable = False
         if not self.state_path.exists():
             self._state = {"sealed": False}
@@ -139,6 +157,164 @@ class Runtime:
         dlog("open", reason=reason)
         return {"ok": True, "sealed": False, "receipt": rec["hash"]}
 
+    def charter(self) -> dict[str, Any]:
+        return charter_card()
+
+    def evidence_trail(self) -> dict[str, Any]:
+        """Principle 7: Open, hash-chained lattice evidence trail for dissenting humans."""
+        return self.receipts.evidence_trail()
+
+    def _receipt_exists(self, receipt_hash: str) -> bool:
+        target = (receipt_hash or "").strip().lower()
+        if not target:
+            return False
+        return any(str(rec.get("hash") or "").lower() == target for rec in self.receipts.read())
+
+    def submit_appeal(
+        self,
+        *,
+        receipt_hash: str,
+        reviewer: str,
+        reason: str,
+        override_requested: bool = False,
+        human_confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Principle 3 & 6: Record an examinable human appeal / override in the lattice chain."""
+        reviewer_clean = (reviewer or "").strip()
+        reason_clean = (reason or "").strip()
+        if not reviewer_clean or not reason_clean:
+            return {"ok": False, "error": "reviewer and reason are required"}
+        if not self._receipt_exists(receipt_hash):
+            return {"ok": False, "error": "receipt_hash does not exist in the receipt chain"}
+        action = "override" if (override_requested and human_confirmed) else "appeal"
+        result = "OVERRIDE_RECORDED" if action == "override" else "APPEAL_RECORDED"
+        rec = self.receipts.append(
+            action,
+            result,
+            extra={
+                "target_receipt_hash": receipt_hash,
+                "reviewer": reviewer_clean,
+                "reason_hash": sha256_text(reason_clean),
+                "reason": reason_clean[:500],
+                "override_requested": bool(override_requested),
+                "human_confirmed": bool(human_confirmed),
+                "sovereign": SOVEREIGN,
+                "human_check": HUMAN_CHECK,
+                "score_is_source": False,
+                "published_rewritten": False,
+                "dissent_accessible": True,
+            },
+        )
+        return {
+            "ok": True,
+            "action": action,
+            "result": result,
+            "receipt": rec["hash"],
+            "target_receipt_hash": receipt_hash,
+            "sovereign": SOVEREIGN,
+            "human_check": HUMAN_CHECK,
+        }
+
+    def submit_dissent(
+        self,
+        *,
+        receipt_hash: str,
+        reviewer: str,
+        note: str,
+        competing_explanation: str = "",
+    ) -> dict[str, Any]:
+        """Principle 7: Append an attributed dissenting human review to the lattice chain."""
+        reviewer_clean = (reviewer or "").strip()
+        note_clean = (note or "").strip()
+        if not reviewer_clean or not note_clean:
+            return {"ok": False, "error": "reviewer and note are required"}
+        if not self._receipt_exists(receipt_hash):
+            return {"ok": False, "error": "receipt_hash does not exist in the receipt chain"}
+        rec = self.receipts.append(
+            "dissent",
+            "DISSENT_RECORDED",
+            extra={
+                "target_receipt_hash": receipt_hash,
+                "reviewer": reviewer_clean,
+                "note_hash": sha256_text(note_clean),
+                "note": note_clean[:800],
+                "competing_explanation": (competing_explanation or "")[:800],
+                "sovereign": SOVEREIGN,
+                "score_is_source": False,
+                "published_rewritten": False,
+                "dissent_accessible": True,
+            },
+        )
+        return {
+            "ok": True,
+            "action": "dissent",
+            "receipt": rec["hash"],
+            "target_receipt_hash": receipt_hash,
+            "dissent_accessible": True,
+        }
+
+    def plan_mesh(
+        self,
+        prompt: str,
+        *,
+        required_ram_mb: int = 2048,
+        required_compute_units: int = 4,
+        peer_nodes: list[MeshNode] | None = None,
+    ) -> dict[str, Any]:
+        """Plan local vs AZNet/AZExchange/AzielTether compute sharding and receipt it."""
+        plan = plan_compute_partition(
+            prompt_hash=sha256_text(prompt),
+            required_ram_mb=required_ram_mb,
+            required_compute_units=required_compute_units,
+            peer_nodes=peer_nodes,
+        )
+        rec = self.receipts.append(
+            "mesh_plan",
+            "SATISFIED" if plan["satisfied"] else "SHORTFALL",
+            extra={
+                "job_id": plan["job_id"],
+                "plan_hash": plan["plan_hash"],
+                "prompt_hash": sha256_text(prompt),
+                "shards": len(plan["shards"]),
+                "needs_mesh": plan["needs_mesh"],
+                "new_door": False,
+                "multi_node_hardware_live": False,
+                "spend": False,
+                "score_is_source": False,
+                "published_rewritten": False,
+            },
+        )
+        plan["receipt"] = rec["hash"]
+        return plan
+
+    def dispatch_mesh_fraggate(
+        self,
+        plan: dict[str, Any],
+        *,
+        dry_run: bool = True,
+        confirm: bool = False,
+        base_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Run a mesh partition plan through AzielEliab/aziel-runtime FragGate (new_door=False)."""
+        bridge = AzielRuntimeBridge(base_url=base_url)
+        dispatch = bridge.dispatch_mesh_plan(plan, dry_run=dry_run, confirm=confirm)
+        rec = self.receipts.append(
+            "fraggate_mesh_dispatch",
+            "OK" if dispatch["ok"] else "DEGRADED",
+            extra={
+                "plan_hash": plan.get("plan_hash"),
+                "dry_run": dry_run,
+                "confirm": confirm,
+                "steps": len(dispatch.get("steps") or []),
+                "new_door": False,
+                "spend": False,
+                "score_is_source": False,
+                "published_rewritten": False,
+            },
+        )
+        dispatch["receipt"] = rec["hash"]
+        return dispatch
+
     def integrity(self, sample: str = "") -> dict[str, Any]:
         lamb = check_text(sample or "peace clarity service")
         chain = self.receipts.verify()
@@ -156,6 +332,7 @@ class Runtime:
                 name: {"present": meta["present"]}
                 for name, meta in provider_status().items()
             },
+            "honesty": honesty_flags(),
             "honest": lamb["honest"],
             "limitation": LIMITATION,
         }
@@ -173,7 +350,6 @@ class Runtime:
         return {
             "ok": True,
             "mode": "session-only",
-            "count": len(self._session_memory),
             "receipt": rec["hash"],
             "note": "Session-only by default. Not written as verified memory.",
         }
@@ -184,11 +360,13 @@ class Runtime:
         self._transcript.append(row)
         self._save_session()
 
-    def _record_rejected(self, reason: str, *, stage: str | None = None) -> None:
-        """Keep a rejection visible without storing the prompt text."""
+    def _record_rejected(self, reason: str, *, stage: str | None = None, prompt_hash: str = "") -> None:
+        """Keep a rejection visible without storing the prompt plaintext."""
         extra: dict[str, Any] = {"rejected": True, "redacted": True, "reason": reason}
         if stage:
             extra["stage"] = stage
+        if prompt_hash:
+            extra["prompt_hash"] = prompt_hash
         self._record("user", _REDACTED_CONTENT, **extra)
 
     def import_text(self, content: str, filename: str = "") -> dict[str, Any]:
@@ -235,7 +413,13 @@ class Runtime:
             )
         return outbound
 
-    def _blend(self, messages: list[dict[str, Any]], outbound: list[dict[str, str]]) -> str:
+    def _blend(
+        self,
+        messages: list[dict[str, Any]],
+        outbound: list[dict[str, str]],
+        *,
+        site_context: Any = None,
+    ) -> str:
         parts: list[str] = []
         available: list[str] = []
         for name in BLEND_SOURCES:
@@ -247,19 +431,26 @@ class Runtime:
         if available:
             synth = (
                 f"Optional paid blend. Present: {', '.join(available)}. "
-                "Each instrument is labeled above; nothing is hidden. "
-                "JEEVES is not sovereign. Lamb Lens gated this turn. "
-                "The default local core is the constitution and guide (model=local). "
-                "Ollama is an optional slot."
+                "Each instrument is labeled above in both Simple and Advanced views; nothing is hidden. "
+                "J.E.E.V.E.S. is not sovereign. Lamb Lens (Peace → Clarity → Service) gated this turn. "
+                "The default local core is the J.E.E.V.E.S. ground-up investigative engine (model=local)."
             )
         else:
             synth = (
                 "No live paid providers (keys missing or hooks empty). "
-                "Falling back to the local constitution and guide — not GPT, "
-                "not a hosted proxy, and not an Ollama call unless that slot is opted in."
+                "Falling back to the ground-up J.E.E.V.E.S. local investigative core — not GPT "
+                "and not a hosted proxy."
             )
             prompt = messages[-1]["content"] if messages else ""
-            parts.append(local_reply(prompt, check_text(prompt), messages=messages))
+            parts.append(
+                local_reply(
+                    prompt,
+                    check_text(prompt),
+                    messages=messages,
+                    site_context=site_context,
+                    model="local",
+                )
+            )
         parts.append(f"[synthesis]\n{synth}")
         return "\n\n".join(parts)
 
@@ -270,29 +461,57 @@ class Runtime:
         site_context: Any = None,
         *,
         share_session_notes: bool = False,
+        claimed_speaker: str = "",
+        required_ram_mb: int = 2048,
+        required_compute_units: int = 4,
+        peer_nodes: list[MeshNode] | None = None,
     ) -> dict[str, Any]:
         model = (model or DEFAULT_MODEL).lower().strip()
         if model not in MODELS:
             model = DEFAULT_MODEL
-        # Consent is only the boolean True. Other truthy values stay local.
         share_notes = share_session_notes is True
         cleaned_context = sanitize_site_context(site_context)
         context_n = len(cleaned_context)
+        prompt_hash = sha256_text(prompt)
+        source_hashes = source_hashes_for(cleaned_context)
         dlog("chat", model=model, n=len(prompt or ""), site_context_n=context_n)
+
         if self.sealed:
-            self.receipts.append("chat_blocked", "SEALED", extra={"model": model})
-            self._record_rejected("sealed")
+            rec = self.receipts.append(
+                "chat_blocked",
+                "SEALED",
+                extra={
+                    "model": model,
+                    "prompt_hash": prompt_hash,
+                    "score_is_source": False,
+                    "published_rewritten": False,
+                    "dissent_accessible": True,
+                },
+            )
+            self._record_rejected("sealed", prompt_hash=prompt_hash)
             raise SealedError("runtime is sealed — Jeeves locked; receipts remain readable") from None
 
-        lamb_in = check_text(prompt)
+        lamb_in = check_text(prompt, claimed_speaker=claimed_speaker)
         if is_fail(lamb_in):
-            self.receipts.append(
+            rec = self.receipts.append(
                 "lamb_fail_prompt",
                 "FAIL",
-                extra={"peace": lamb_in["peace"], "clarity": lamb_in["clarity"], "service": lamb_in["service"]},
+                extra={
+                    "peace": lamb_in["peace"],
+                    "clarity": lamb_in["clarity"],
+                    "service": lamb_in["service"],
+                    "prompt_hash": prompt_hash,
+                    "reasoning": lamb_in["reasoning"],
+                    "appeal_available": True,
+                    "override_supported": True,
+                    "sovereign": SOVEREIGN,
+                    "score_is_source": False,
+                    "published_rewritten": False,
+                    "dissent_accessible": True,
+                },
             )
-            self._record_rejected("lamb_prompt")
-            raise LambBlocked(lamb_in, "prompt")
+            self._record_rejected("lamb_prompt", prompt_hash=prompt_hash)
+            raise LambBlocked(lamb_in, "prompt", receipt_hash=rec["hash"])
 
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         if self._session_memory:
@@ -308,23 +527,83 @@ class Runtime:
         messages = wrap_messages(messages, site_context=cleaned_context)
         external = self._external_messages(messages, share_session_notes=share_notes)
 
+        mesh_plan: dict[str, Any] | None = None
+        investigation: dict[str, Any] | None = None
+
         if model == "blend":
-            content = self._blend(messages, external)
+            content = self._blend(messages, external, site_context=cleaned_context)
+            investigation = investigate(
+                prompt,
+                lamb_in,
+                messages=messages,
+                site_context=cleaned_context,
+                model="blend",
+                claimed_speaker=claimed_speaker,
+            )
         elif model in _EXTERNAL_MODELS:
             text, ok = try_named(model, external)
+            investigation = investigate(
+                prompt,
+                lamb_in,
+                messages=messages,
+                site_context=cleaned_context,
+                model=model,
+                claimed_speaker=claimed_speaker,
+            )
             if ok:
                 content = f"[{model}]\n{text.strip()}"
             else:
-                content = local_reply(prompt, lamb_in, messages=messages, model="local") + f"\n\n({model} {text})"
+                content = investigation["text"] + f"\n\n({model} {text})"
+        elif model == "mesh":
+            mesh_plan = plan_compute_partition(
+                prompt_hash=prompt_hash,
+                required_ram_mb=required_ram_mb,
+                required_compute_units=required_compute_units,
+                peer_nodes=peer_nodes,
+            )
+            investigation = investigate(
+                prompt,
+                lamb_in,
+                messages=messages,
+                site_context=cleaned_context,
+                model="mesh",
+                claimed_speaker=claimed_speaker,
+                mesh_plan=mesh_plan,
+            )
+            content = investigation["text"]
         else:
-            content = local_reply(prompt, lamb_in, messages=messages, model=model)
+            investigation = investigate(
+                prompt,
+                lamb_in,
+                messages=messages,
+                site_context=cleaned_context,
+                model="local",
+                claimed_speaker=claimed_speaker,
+            )
+            content = investigation["text"]
 
         lamb_out = check_text(content)
         if is_fail(lamb_out):
-            self.receipts.append("lamb_fail_output", "FAIL", extra={"model": model})
-            self._record_rejected("lamb_output", stage="output")
-            raise LambBlocked(lamb_out, "output")
+            rec = self.receipts.append(
+                "lamb_fail_output",
+                "FAIL",
+                extra={
+                    "model": model,
+                    "prompt_hash": prompt_hash,
+                    "reply_hash": sha256_text(content),
+                    "reasoning": lamb_out["reasoning"],
+                    "appeal_available": True,
+                    "override_supported": True,
+                    "sovereign": SOVEREIGN,
+                    "score_is_source": False,
+                    "published_rewritten": False,
+                    "dissent_accessible": True,
+                },
+            )
+            self._record_rejected("lamb_output", stage="output", prompt_hash=prompt_hash)
+            raise LambBlocked(lamb_out, "output", receipt_hash=rec["hash"])
 
+        reply_hash = sha256_text(content)
         rec = self.receipts.append(
             "chat",
             lamb_out["overall"],
@@ -333,6 +612,17 @@ class Runtime:
                 "lamb_in": lamb_in["overall"],
                 "lamb_out": lamb_out["overall"],
                 "site_context_n": context_n,
+                "prompt_hash": prompt_hash,
+                "reply_hash": reply_hash,
+                "source_hashes": source_hashes,
+                "score_is_source": False,
+                "published_rewritten": False,
+                "bias_immune": BIAS_IMMUNE,
+                "sovereign": SOVEREIGN,
+                "human_check": HUMAN_CHECK,
+                "agent_no_send": AGENT_NO_SEND,
+                "dissent_accessible": True,
+                "mesh_plan_hash": mesh_plan["plan_hash"] if mesh_plan else None,
             },
         )
         self._record("user", prompt)
@@ -343,17 +633,36 @@ class Runtime:
             receipt=rec["hash"],
             lamb=lamb_out["overall"],
             site_context_n=context_n,
+            prompt_hash=prompt_hash,
+            reply_hash=reply_hash,
         )
         return {
             "content": content,
             "simple": simple_text(content),
+            "attributions": extract_attributions(content),
             "model": model,
             "lamb_in": lamb_in,
             "lamb_out": lamb_out,
             "receipt": rec["hash"],
+            "prompt_hash": prompt_hash,
+            "reply_hash": reply_hash,
+            "source_hashes": source_hashes,
+            "score_is_source": False,
+            "published_rewritten": False,
             "sealed": False,
             "ask_jeeves": True,
-            "jeeves_sovereign": False,
+            "jeeves_sovereign": SOVEREIGN,
+            "human_check": HUMAN_CHECK,
+            "agent_no_send": AGENT_NO_SEND,
+            "bias": investigation["bias"] if investigation else {"bias_immune": BIAS_IMMUNE, "detected_biases": []},
+            "epistemic": investigation["epistemic"] if investigation else [],
+            "competing_explanations": investigation["competing_explanations"] if investigation else [],
+            "creator_symmetry": lamb_in["creator_symmetry"],
+            "examinable": True,
+            "appeal_supported": True,
+            "dissent_accessible": True,
+            "mesh_plan": mesh_plan,
+            "honesty": honesty_flags(),
             "site_context_n": context_n,
         }
 
@@ -366,6 +675,7 @@ class Runtime:
             or body.get("corpus_context")
             or azai_extra.get("site_context")
         )
+        claimed_speaker = str(azai_extra.get("claimed_speaker") or body.get("user") or "")
         prompt_parts = []
         for msg in messages:
             if msg.get("role") == "user":
@@ -378,6 +688,7 @@ class Runtime:
                 model=model,
                 site_context=site_context,
                 share_session_notes=share_session_notes,
+                claimed_speaker=claimed_speaker,
             )
         except SealedError as exc:
             return {
@@ -391,6 +702,9 @@ class Runtime:
                     "type": "lamb_fail",
                     "code": "lamb_blocked",
                     "lamb": exc.lamb,
+                    "receipt": exc.receipt_hash,
+                    "appeal_available": True,
+                    "override_supported": True,
                 }
             }
         created = int(time.time())
@@ -411,11 +725,24 @@ class Runtime:
                 "lamb_in": result["lamb_in"],
                 "lamb_out": result["lamb_out"],
                 "receipt": result["receipt"],
+                "prompt_hash": result["prompt_hash"],
+                "reply_hash": result["reply_hash"],
+                "source_hashes": result["source_hashes"],
+                "score_is_source": False,
+                "published_rewritten": False,
                 "limitation": LIMITATION,
                 "simple": result["simple"],
+                "attributions": result["attributions"],
+                "bias": result["bias"],
+                "epistemic": result["epistemic"],
+                "competing_explanations": result["competing_explanations"],
+                "creator_symmetry": result["creator_symmetry"],
+                "honesty": result["honesty"],
                 "hosted_v1": "lamb-check-only",
                 "ask_jeeves": True,
                 "jeeves_sovereign": False,
+                "human_check": True,
+                "agent_no_send": True,
                 "site_context_n": result.get("site_context_n", 0),
             },
         }

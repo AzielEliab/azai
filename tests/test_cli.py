@@ -26,14 +26,14 @@ def test_cli_jeeves(capsys) -> None:
 def test_cli_models(capsys) -> None:
     assert main(["models"]) == 0
     out = capsys.readouterr().out
-    for name in ("local", "ollama", "blend", "gpt", "grok", "venice"):
+    for name in ("local", "mesh", "blend", "gpt", "grok", "venice"):
         assert name in out
 
 
 def test_cli_chat_local(capsys) -> None:
     assert main(["chat", "--model", "local", "--message", "hello"]) == 0
     out = capsys.readouterr().out
-    assert "Jeeves" in out
+    assert "J.E.E.V.E.S." in out or "Jeeves" in out
 
 
 def test_cli_integrity(capsys) -> None:
@@ -42,11 +42,15 @@ def test_cli_integrity(capsys) -> None:
     assert "peace" in out.lower() or "PASS" in out
 
 
-def test_cli_ollama_status(capsys) -> None:
-    assert main(["ollama"]) == 0
+def test_cli_charter_and_mesh(capsys) -> None:
+    assert main(["charter"]) == 0
     out = capsys.readouterr().out
-    assert "Ollama" in out
-    assert "127.0.0.1:11434" in out
+    assert "THE HUMAN IS THE SOURCE" in out
+    assert "Joy in Order" in out
+    assert main(["mesh", "--json"]) == 0
+    mout = capsys.readouterr().out
+    assert '"new_door": false' in mout
+    assert '"multi_node_hardware_live": false' in mout
 
 
 def test_cli_memory_requires_confirm(capsys) -> None:

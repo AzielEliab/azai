@@ -1,8 +1,7 @@
-"""GPT / Grok / Venice HTTP clients. Keys from env, never files in git.
+"""Optional external paid providers (local operator keys only).
 
-The default core is local (see azai.jeeves). Ollama is an optional slot
-(see azai.ollama). Tests inject hooks so urllib is never called.
-Timeouts, no retry storms.
+Never called by the hosted Worker. Missing keys are not errors; they return
+labeled unavailability so local J.E.E.V.E.S. stays honest and runnable.
 """
 
 from __future__ import annotations
@@ -23,116 +22,95 @@ from azai.config import (
     VENICE_URL,
     VENICE_URL_ALT,
 )
-from azai.ollama import call_chat as ollama_chat
-from azai.ollama import ollama_model
-from azai.ollama import status as ollama_status
+from azai.debug import dlog
 
-Hook = Callable[[str, list[dict[str, str]], str], str]
-
-# Tests assign callables here. Production stays empty.
-TEST_HOOKS: dict[str, Hook] = {}
+# Test hooks: provider name -> fn(name, messages, model) -> str
+TEST_HOOKS: dict[str, Callable[[str, list[dict[str, str]], str], str]] = {}
 
 
-def clear_test_hooks() -> None:
-    TEST_HOOKS.clear()
-
-
-def _env_first(*names: str) -> str | None:
+def _env_first(*names: str) -> str:
     for name in names:
-        val = os.environ.get(name)
+        val = (os.environ.get(name) or "").strip()
         if val:
             return val
-    return None
+    return ""
 
 
 def provider_status() -> dict[str, dict[str, Any]]:
-    """Which keys are present — never the key values."""
+    """Report which optional paid-provider keys exist (never the key values)."""
     return {
+        "local": {
+            "present": True,
+            "env": None,
+            "model": "local",
+        },
+        "mesh": {
+            "present": True,
+            "env": "AZAI_RUNTIME_URL",
+            "model": "mesh",
+        },
         "gpt": {
             "present": bool(_env_first("OPENAI_API_KEY")),
             "env": "OPENAI_API_KEY",
-            "url": GPT_URL,
             "model": os.environ.get("AZAI_GPT_MODEL") or GPT_MODEL,
         },
         "grok": {
             "present": bool(_env_first("XAI_API_KEY", "GROK_API_KEY")),
             "env": "XAI_API_KEY / GROK_API_KEY",
-            "url": GROK_URL,
             "model": os.environ.get("AZAI_GROK_MODEL") or GROK_MODEL,
         },
         "venice": {
             "present": bool(_env_first("VENICE_API_KEY")),
             "env": "VENICE_API_KEY",
-            "url": os.environ.get("AZAI_VENICE_URL") or VENICE_URL,
-            "url_alt": VENICE_URL_ALT,
             "model": os.environ.get("AZAI_VENICE_MODEL") or VENICE_MODEL,
         },
-        "local": {
-            "present": True,
-            "env": "none (AZAI_BACKEND=ollama opts into the Ollama slot)",
-            "url": "standalone constitution/guide core",
-            "model": "local",
-            "weights_required": False,
-            "role": "JEEVES ethics/assistant layer",
-        },
-        "ollama": ollama_status(),
     }
-
-
-def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
-    raw = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=raw, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"provider HTTP {exc.code}: {detail}") from exc
-    except Exception as exc:
-        raise RuntimeError(f"provider error: {exc}") from exc
-
-
-def _content_from_openai(payload: dict[str, Any]) -> str:
-    choices = payload.get("choices") or []
-    if not choices:
-        return ""
-    msg = choices[0].get("message") or {}
-    return str(msg.get("content") or "")
 
 
 def call_openai_compat(
     name: str,
     url: str,
-    key: str,
+    api_key: str,
     model: str,
     messages: list[dict[str, str]],
     timeout: float = PROVIDER_TIMEOUT,
 ) -> str:
-    hook = TEST_HOOKS.get(name)
-    if hook is not None:
-        return hook(name, messages, model)
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {key}",
-    }
-    body = {"model": model, "messages": messages}
-    payload = _post_json(url, headers, body, timeout)
-    return _content_from_openai(payload)
+    body = json.dumps({"model": model, "messages": messages}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "AZAI/0.4.0",
+        },
+        method="POST",
+    )
+    dlog("provider_call", name=name, model=model)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"{name} HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise RuntimeError(f"{name} unreachable: {exc}") from None
+    try:
+        data = json.loads(raw)
+        return str(data["choices"][0]["message"]["content"]).strip()
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"{name} unexpected response: {exc}") from None
 
 
 def call_named(name: str, messages: list[dict[str, str]]) -> str:
-    """Call one provider. Raises RuntimeError on missing key or HTTP failure."""
+    name = (name or "").lower().strip()
     hook = TEST_HOOKS.get(name)
     if hook is not None:
         model = {
             "gpt": os.environ.get("AZAI_GPT_MODEL") or GPT_MODEL,
             "grok": os.environ.get("AZAI_GROK_MODEL") or GROK_MODEL,
             "venice": os.environ.get("AZAI_VENICE_MODEL") or VENICE_MODEL,
-            "ollama": ollama_model(),
         }.get(name, name)
         return hook(name, messages, model)
-    if name == "ollama":
-        return ollama_chat(messages)
     if name == "gpt":
         key = _env_first("OPENAI_API_KEY")
         if not key:
@@ -155,7 +133,6 @@ def call_named(name: str, messages: list[dict[str, str]]) -> str:
             return call_openai_compat("venice", url, key, model, messages)
         except RuntimeError:
             if url == VENICE_URL:
-                # one honest fallback, not a retry storm
                 return call_openai_compat("venice", VENICE_URL_ALT, key, model, messages)
             raise
     raise RuntimeError(f"unknown provider {name}")
@@ -167,3 +144,7 @@ def try_named(name: str, messages: list[dict[str, str]]) -> tuple[str, bool]:
         return call_named(name, messages), True
     except RuntimeError as exc:
         return f"({exc})", False
+
+
+def clear_test_hooks() -> None:
+    TEST_HOOKS.clear()

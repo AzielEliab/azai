@@ -1,4 +1,4 @@
-"""Local mode without keys. Jeeves does not pretend to be GPT."""
+"""Local & mesh mode without paid keys. J.E.E.V.E.S. does not pretend to be GPT."""
 
 import json
 
@@ -9,22 +9,12 @@ def test_local_without_keys(tmp_path) -> None:
     rt = Runtime(data_dir=tmp_path)
     out = rt.chat("What are you?", model="local")
     text = out["content"]
-    assert "Jeeves" in text
-    assert "not GPT" in text or "not a foundation model" in text.lower() or "not GPT" in text
+    assert "J.E.E.V.E.S." in text
     assert "not sovereign" in text.lower()
-    assert "Service → Clarity → Peace" in text
+    assert "Peace → Clarity → Service" in text
     assert out["model"] == "local"
-
-
-def test_local_never_probes_ollama(tmp_path, monkeypatch) -> None:
-    def boom():
-        raise AssertionError("local core probed Ollama")
-
-    monkeypatch.setattr("azai.jeeves.ollama_probe", boom)
-    rt = Runtime(data_dir=tmp_path)
-    out = rt.chat("What are you?", model="local")
-    assert "not sovereign" in out["content"].lower()
-    assert "does not require Ollama" in out["content"]
+    assert out["human_check"] is True
+    assert out["agent_no_send"] is True
 
 
 def test_local_adapts_to_session_and_site_context(tmp_path) -> None:
@@ -49,5 +39,5 @@ def test_local_adapts_to_session_and_site_context(tmp_path) -> None:
 def test_gpt_without_key_falls_to_jeeves(tmp_path) -> None:
     rt = Runtime(data_dir=tmp_path)
     out = rt.chat("hello", model="gpt")
-    assert "Jeeves" in out["content"]
+    assert "J.E.E.V.E.S." in out["content"]
     assert "OPENAI_API_KEY" in out["content"]

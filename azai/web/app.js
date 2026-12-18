@@ -26,7 +26,7 @@ function badge(el, key, label, value) {
 function setChips(lamb) {
   const box = $("chips");
   if (!box || !lamb) return;
-  for (const axis of ["service", "clarity", "peace"]) {
+  for (const axis of ["peace", "clarity", "service"]) {
     const node = box.querySelector(`[data-axis="${axis}"]`);
     if (!node) continue;
     const val = lamb[axis] || "—";
@@ -38,12 +38,11 @@ function setChips(lamb) {
 
 function plainStatus(status) {
   const runtime = status.runtime || "";
-  const ol = status.ollama || {};
-  let slot = "Ollama is optional.";
-  if (ol.opt_in && ol.reachable && ol.model_present) slot = "Ollama slot is ready.";
-  else if (ol.opt_in && ol.reachable) slot = "Ollama slot is up. Pull a model if you want that slot.";
-  else if (ol.opt_in) slot = "Ollama slot was requested and is not running. The local core still answers.";
-  const base = `Local core is ready. No model weights required. ${slot}`;
+  const h = status.honesty || {};
+  const meshNote = h.multi_node_hardware_live
+    ? "AZNet mesh hardware live."
+    : "AZNet/AZExchange/AzielTether/aziel-runtime protocol wired (multi_node_hardware_live=false).";
+  const base = `J.E.E.V.E.S. local core is ready. No model weights required. ${meshNote}`;
   if (runtime === "SEALED") return `Chat is locked. Use Open under Advanced. ${base}`;
   return `Ready to chat. ${base}`;
 }
@@ -99,9 +98,9 @@ function renderIntegrity(integ) {
   const chain = integ.receipts && integ.receipts.ok ? "healthy" : "needs a look";
   const count = integ.receipts ? integ.receipts.count : 0;
   box.innerHTML = `
-    <p class="${lamb.service}">Service ${lamb.service}</p>
-    <p class="${lamb.clarity}">Clarity ${lamb.clarity}</p>
     <p class="${lamb.peace}">Peace ${lamb.peace}</p>
+    <p class="${lamb.clarity}">Clarity ${lamb.clarity}</p>
+    <p class="${lamb.service}">Service ${lamb.service}</p>
     <p>Runtime ${integ.runtime || "—"}</p>
     <p>Receipts ${chain} (${count})</p>
     <p class="hint">${lamb.honest || ""}</p>
@@ -166,15 +165,11 @@ async function refresh() {
   badge(bar, "integrity", "Integrity", status.integrity || lamb);
   badge(bar, "runtime", "Runtime", status.runtime || "—");
   badge(bar, "jeeves", "Jeeves", status.jeeves || "—");
-  const ol = status.ollama || {};
-  let olabel = "OPTIONAL";
-  if (ol.opt_in && ol.reachable && ol.model_present) olabel = "READY";
-  else if (ol.opt_in && ol.reachable) olabel = "PULL";
-  else if (ol.opt_in) olabel = "OFF";
-  badge(bar, "ollama", "Ollama", olabel);
+  const h = status.honesty || {};
+  badge(bar, "mesh", "Mesh", h.multi_node_hardware_live ? "LIVE" : "WIRED");
   const prov = status.providers || {};
   const present = Object.entries(prov)
-    .filter(([k, v]) => k !== "local" && k !== "ollama" && v && v.present)
+    .filter(([k, v]) => k !== "local" && k !== "mesh" && v && v.present)
     .map(([k]) => k);
   const ptxt = present.length ? present.join("+") : "local only";
   badge(bar, "providers", "Providers", ptxt);
@@ -252,7 +247,7 @@ $("lamb-btn").addEventListener("click", async () => {
   setChips(data);
   addTurn(
     "Lamb",
-    `Service ${data.service} · Clarity ${data.clarity} · Peace ${data.peace} → ${data.overall}. `
+    `Peace ${data.peace} · Clarity ${data.clarity} · Service ${data.service} → ${data.overall}. `
       + (data.honest || "")
   );
   await refresh();
@@ -280,7 +275,7 @@ $("open").addEventListener("click", async () => {
 
 $("integrity-btn").addEventListener("click", async () => {
   await refresh();
-  addTurn("integrity", "Service, Clarity, and Peace were refreshed.");
+  addTurn("integrity", "Peace, Clarity, and Service were refreshed.");
 });
 
 $("import-btn").addEventListener("click", () => $("import-file").click());
