@@ -164,6 +164,12 @@ class Runtime:
         """Principle 7: Open, hash-chained lattice evidence trail for dissenting humans."""
         return self.receipts.evidence_trail()
 
+    def _receipt_exists(self, receipt_hash: str) -> bool:
+        target = (receipt_hash or "").strip().lower()
+        if not target:
+            return False
+        return any(str(rec.get("hash") or "").lower() == target for rec in self.receipts.read())
+
     def submit_appeal(
         self,
         *,
@@ -178,6 +184,8 @@ class Runtime:
         reason_clean = (reason or "").strip()
         if not reviewer_clean or not reason_clean:
             return {"ok": False, "error": "reviewer and reason are required"}
+        if not self._receipt_exists(receipt_hash):
+            return {"ok": False, "error": "receipt_hash does not exist in the receipt chain"}
         action = "override" if (override_requested and human_confirmed) else "appeal"
         result = "OVERRIDE_RECORDED" if action == "override" else "APPEAL_RECORDED"
         rec = self.receipts.append(
@@ -220,6 +228,8 @@ class Runtime:
         note_clean = (note or "").strip()
         if not reviewer_clean or not note_clean:
             return {"ok": False, "error": "reviewer and note are required"}
+        if not self._receipt_exists(receipt_hash):
+            return {"ok": False, "error": "receipt_hash does not exist in the receipt chain"}
         rec = self.receipts.append(
             "dissent",
             "DISSENT_RECORDED",

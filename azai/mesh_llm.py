@@ -362,6 +362,23 @@ def plan_compute_partition(
     return plan
 
 
+def runtime_url_error(url: str) -> str | None:
+    """Allow https:// anywhere, or http:// only on loopback. Never file:// or others."""
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(url or "")
+    except ValueError:
+        return "AZAI_RUNTIME_URL is not a valid URL"
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https" and host:
+        return None
+    if scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}:
+        return None
+    return "AZAI_RUNTIME_URL must use https:// (or http://127.0.0.1 / http://localhost for local dev)"
+
+
 class AzielRuntimeBridge:
     """Direct FragGate client for AzielEliab/aziel-runtime (new_door=False, spend=False).
 
@@ -373,10 +390,24 @@ class AzielRuntimeBridge:
     def __init__(self, base_url: str | None = None, timeout: float = AZIEL_RUNTIME_TIMEOUT) -> None:
         self.base_url = (base_url or os.environ.get("AZAI_RUNTIME_URL") or AZIEL_RUNTIME_URL).rstrip("/")
         self.timeout = timeout
+        self.url_error = runtime_url_error(self.base_url)
+
+    def endpoint(self, path: str) -> str:
+        return self.base_url + path
 
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self.url_error:
+            return {"ok": False, "error": self.url_error, "new_door": False, "spend": False}
         if FRAGGATE_TEST_HOOK is not None:
-            return FRAGGATE_TEST_HOOK(path, body or {})
+            hooked = FRAGGATE_TEST_HOOK(path, body or {})
+            if not isinstance(hooked, dict):
+                return {
+                    "ok": False,
+                    "error": "aziel-runtime returned a non-object JSON response",
+                    "new_door": False,
+                    "spend": False,
+                }
+            return hooked
         url = self.base_url + path
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Accept": "application/json", "User-Agent": "AZAI-JEEVES/0.4.0"}
@@ -387,7 +418,17 @@ class AzielRuntimeBridge:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
-                return json.loads(raw) if raw.strip() else {"ok": True}
+                if not raw.strip():
+                    return {"ok": True}
+                parsed = json.loads(raw)
+                if not isinstance(parsed, dict):
+                    return {
+                        "ok": False,
+                        "error": "aziel-runtime returned a non-object JSON response",
+                        "new_door": False,
+                        "spend": False,
+                    }
+                return parsed
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError) as exc:
             return {
                 "ok": False,
@@ -400,7 +441,7 @@ class AzielRuntimeBridge:
         res = self._request("GET", "/v1/fraggate/list")
         return {
             "ok": bool(res.get("ok", True)) and "error" not in res,
-            "endpoint": AZIEL_RUNTIME_FRAGGATE_LIST,
+            "endpoint": self.endpoint("/v1/fraggate/list"),
             "new_door": False,
             "spend": False,
             "response": res,
@@ -411,7 +452,7 @@ class AzielRuntimeBridge:
         return {
             "ok": bool(res.get("ok", True)) and "error" not in res,
             "slug": slug,
-            "endpoint": AZIEL_RUNTIME_FRAGGATE_DESCRIBE,
+            "endpoint": self.endpoint("/v1/fraggate/describe"),
             "new_door": False,
             "spend": False,
             "response": res,
@@ -455,7 +496,7 @@ class AzielRuntimeBridge:
             "confirm": envelope["confirm"],
             "new_door": False,
             "spend": False,
-            "endpoint": AZIEL_RUNTIME_FRAGGATE_CALL,
+            "endpoint": self.endpoint("/v1/fraggate/call"),
             "request_hash": _sha256_json(envelope),
             "response": res,
         }
@@ -464,7 +505,7 @@ class AzielRuntimeBridge:
         res = self._request("POST", "/v1/fraggate/verify", {"hash": receipt_hash})
         return {
             "ok": bool(res.get("ok", True)) and "error" not in res,
-            "endpoint": AZIEL_RUNTIME_FRAGGATE_VERIFY,
+            "endpoint": self.endpoint("/v1/fraggate/verify"),
             "new_door": False,
             "spend": False,
             "response": res,

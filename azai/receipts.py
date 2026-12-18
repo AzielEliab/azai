@@ -44,6 +44,23 @@ def chain_hash(prev_hash: str, payload: dict[str, Any]) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def receipt_fields(rec: dict[str, Any]) -> dict[str, Any]:
+    """Return action/result/timestamp from the hash-covered ``payload``.
+
+    Top-level mirror fields are not covered by the chain hash, so rendering
+    and counting always read the payload. ``verify()`` fails when the mirror
+    fields disagree with the payload.
+    """
+    payload = rec.get("payload") if isinstance(rec, dict) else None
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        "timestamp": payload.get("timestamp"),
+        "action": payload.get("action"),
+        "result": payload.get("result"),
+    }
+
+
 class ReceiptLog:
     def __init__(self, data_dir: str | Path) -> None:
         self.data_dir = Path(data_dir)
@@ -114,6 +131,23 @@ class ReceiptLog:
                 return {
                     "ok": False,
                     "broken_at": i,
+                    "reason": "hash_mismatch",
+                    "count": len(rows),
+                    "expected_hash": expected_hash,
+                    "got_hash": rec.get("hash"),
+                }
+            mirrored = receipt_fields(rec)
+            mismatched = [
+                key
+                for key in ("action", "result", "timestamp")
+                if rec.get(key) != mirrored[key]
+            ]
+            if mismatched:
+                return {
+                    "ok": False,
+                    "broken_at": i,
+                    "reason": "mirror_mismatch",
+                    "mismatched_fields": mismatched,
                     "count": len(rows),
                     "expected_hash": expected_hash,
                     "got_hash": rec.get("hash"),
@@ -125,8 +159,8 @@ class ReceiptLog:
         """Return the open, inspectable lattice evidence trail for dissenting humans."""
         rows = self.read()
         verification = self.verify()
-        appeals = [r for r in rows if r.get("action") in {"appeal", "override"}]
-        dissents = [r for r in rows if r.get("action") == "dissent"]
+        appeals = [r for r in rows if receipt_fields(r)["action"] in {"appeal", "override"}]
+        dissents = [r for r in rows if receipt_fields(r)["action"] == "dissent"]
         return {
             "ok": verification["ok"],
             "dissent_accessible": True,
@@ -138,14 +172,16 @@ class ReceiptLog:
             "appeals_count": len(appeals),
             "dissents_count": len(dissents),
             "entries": rows,
+            "entries_source": "payload",
         }
 
 
 def format_rows(rows: Iterable[dict[str, Any]]) -> str:
     lines = []
     for rec in rows:
+        fields = receipt_fields(rec)
         lines.append(
-            f"{rec.get('timestamp')} | {rec.get('action')} | {rec.get('result')} | "
+            f"{fields['timestamp']} | {fields['action']} | {fields['result']} | "
             f"prev={str(rec.get('prev_hash') or '')[:12]}… hash={str(rec.get('hash') or '')[:12]}…"
         )
     return "\n".join(lines) if lines else "(no receipts)"

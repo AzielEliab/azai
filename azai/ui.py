@@ -139,7 +139,7 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
             "/v1/integrity": {
                 "get": {
                     "operationId": "azai_integrity",
-                    "summary": "Service / clarity / peace + receipt chain health.",
+                    "summary": "Peace / clarity / service + receipt chain health.",
                     "responses": {"200": {"description": "integrity"}},
                 }
             },
@@ -182,8 +182,84 @@ def openapi_spec(origin: str = "http://127.0.0.1:8860") -> dict[str, Any]:
                     "responses": {"200": {"description": "Ask Jeeves mode card"}},
                 }
             },
+            "/v1/charter": {
+                "get": {
+                    "operationId": "azai_charter",
+                    "summary": "Canonical J.E.E.V.E.S. Charter verbatim, Lamb Lens Peace → Clarity → Service, and honesty flags.",
+                    "responses": {"200": {"description": "J.E.E.V.E.S. charter"}},
+                }
+            },
+            "/v1/evidence": {
+                "get": {
+                    "operationId": "azai_evidence",
+                    "summary": "Open hash-chained lattice evidence trail for dissenting humans. Counts and fields come from the hash-covered payload.",
+                    "responses": {"200": {"description": "evidence trail"}},
+                }
+            },
+            "/v1/appeal": {
+                "post": {
+                    "operationId": "azai_appeal",
+                    "summary": "Record an examinable human appeal, or an override when override_requested and human_confirmed are JSON true. receipt_hash must exist in the chain.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "recorded"}, "400": {"description": "invalid input or unknown receipt_hash"}},
+                }
+            },
+            "/v1/dissent": {
+                "post": {
+                    "operationId": "azai_dissent",
+                    "summary": "Append an attributed dissenting human review to the lattice chain. receipt_hash must exist in the chain.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "recorded"}, "400": {"description": "invalid input or unknown receipt_hash"}},
+                }
+            },
+            "/v1/mesh/plan": {
+                "post": {
+                    "operationId": "azai_mesh_plan",
+                    "summary": "Plan local vs AZNet/AZExchange/AzielTether/aziel-runtime FragGate compute sharding. required_ram_mb and required_compute_units must be non-negative integers. multi_node_hardware_live=false.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "mesh plan"}, "400": {"description": "invalid required_ram_mb or required_compute_units"}},
+                }
+            },
         },
     }
+
+
+def strict_json_bool(value: Any) -> bool:
+    """True only for the JSON boolean ``true``. Strings such as "false" are False."""
+    return value is True
+
+
+def parse_non_negative_int(value: Any, default: int, name: str) -> int:
+    """Parse an optional non-negative integer. Raises ValueError with a clean message."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a non-negative integer")
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"{name} must be a non-negative integer")
+        parsed = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text.lstrip("+").isdigit():
+            raise ValueError(f"{name} must be a non-negative integer")
+        parsed = int(text)
+    else:
+        raise ValueError(f"{name} must be a non-negative integer")
+    if parsed < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return parsed
 
 
 class _State:
@@ -447,8 +523,8 @@ class Handler(BaseHTTPRequestHandler):
                 receipt_hash=str(body.get("receipt_hash") or ""),
                 reviewer=str(body.get("reviewer") or ""),
                 reason=str(body.get("reason") or ""),
-                override_requested=bool(body.get("override_requested")),
-                human_confirmed=bool(body.get("human_confirmed")),
+                override_requested=strict_json_bool(body.get("override_requested")),
+                human_confirmed=strict_json_bool(body.get("human_confirmed")),
             )
             self._json(200 if res.get("ok") else 400, res)
             return
@@ -462,10 +538,18 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200 if res.get("ok") else 400, res)
             return
         if path in ("/v1/mesh/plan", "/api/mesh/plan"):
+            try:
+                required_ram_mb = parse_non_negative_int(body.get("required_ram_mb"), 2048, "required_ram_mb")
+                required_compute_units = parse_non_negative_int(
+                    body.get("required_compute_units"), 4, "required_compute_units"
+                )
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
             plan = self.state.runtime.plan_mesh(
                 str(body.get("prompt") or ""),
-                required_ram_mb=int(body.get("required_ram_mb") or 2048),
-                required_compute_units=int(body.get("required_compute_units") or 4),
+                required_ram_mb=required_ram_mb,
+                required_compute_units=required_compute_units,
             )
             self._json(200, plan)
             return

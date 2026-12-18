@@ -12,7 +12,7 @@ from typing import Any
 
 from azai import __version__
 from azai.config import LIMITATION
-from azai.receipts import utc_now
+from azai.receipts import receipt_fields, utc_now
 
 ROLE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("user:", "user"),
@@ -218,9 +218,10 @@ def to_markdown(bundle_obj: dict[str, Any]) -> str:
         lines.append("|---|---|---|---|")
         for rec in receipts:
             h = str(rec.get("hash") or "")[:16]
+            fields = receipt_fields(rec)
             lines.append(
-                f"| {rec.get('timestamp', '')} | {rec.get('action', '')} | "
-                f"{rec.get('result', '')} | `{h}` |"
+                f"| {fields['timestamp'] or ''} | {fields['action'] or ''} | "
+                f"{fields['result'] or ''} | `{h}` |"
             )
     lines.append("")
     lines.append("_Constitutional gate, not a proof of ethics. Apache-2.0, Aziel Eliab._")

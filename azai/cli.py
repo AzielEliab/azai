@@ -179,7 +179,7 @@ def _build_parser() -> AzaiArgumentParser:
     p_models = sub.add_parser("models", help="List models.")
     p_models.add_argument("--json", action="store_true", dest="as_json")
 
-    p_int = sub.add_parser("integrity", help="Show Service, Clarity, and Peace, plus the receipt chain.")
+    p_int = sub.add_parser("integrity", help="Show Peace, Clarity, and Service, plus the receipt chain.")
     p_int.add_argument("--text", default="", help="Optional text to run Lamb Lens on.")
     p_int.add_argument("--data", default=None)
     p_int.add_argument("--json", action="store_true", dest="as_json")

@@ -247,7 +247,7 @@ $("lamb-btn").addEventListener("click", async () => {
   setChips(data);
   addTurn(
     "Lamb",
-    `Service ${data.service} · Clarity ${data.clarity} · Peace ${data.peace} → ${data.overall}. `
+    `Peace ${data.peace} · Clarity ${data.clarity} · Service ${data.service} → ${data.overall}. `
       + (data.honest || "")
   );
   await refresh();
