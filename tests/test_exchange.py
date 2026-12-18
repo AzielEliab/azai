@@ -72,8 +72,10 @@ def test_cli_import_export_roundtrip(tmp_path, capsys) -> None:
     assert "Jeeves" in out_md.read_text(encoding="utf-8")
 
 
-def test_simple_text_hides_blend_labels() -> None:
-    raw = "[gpt]\nfrom-gpt\n\n[grok]\nfrom-grok\n\n[venice]\nfrom-venice\n\n[synthesis]\nThree-source blend."
+def test_simple_text_preserves_attribution_labels() -> None:
+    raw = "[gpt]\ngpt answer\n\n[grok]\ngrok answer\n\n[synthesis]\nshort summary"
     simple = simple_text(raw)
-    assert "[gpt]" not in simple
-    assert "Three-source blend." in simple
+    assert "[gpt]" in simple
+    assert "[grok]" in simple
+    assert "[synthesis]" in simple
+    assert "short summary" in simple

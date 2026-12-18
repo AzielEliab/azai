@@ -1,7 +1,14 @@
-"""Append-only JSONL receipt chain (TemporalLock-lite).
+"""Append-only JSONL lattice receipt chain (TemporalLock-lite).
 
 Hash = sha256(prev_hash + canonical payload). Genesis prev is 64 zeros.
-Stored under AZAI_DATA/receipts.jsonl. Anyone can recompute.
+Stored under AZAI_DATA/receipts.jsonl. Anyone — including dissenting human
+reviewers — can inspect and recompute the entire chain.
+
+Principle 4 & Principle 7 invariants:
+- Receipts carry prompt_hash, reply_hash, and source_hashes (SHA-256).
+- score_is_source=False and published_rewritten=False are explicit.
+- Rejected prompts stay out of plaintext transcripts while remaining
+  hash-chained and inspectable for dissenting review and appeal/override.
 """
 
 from __future__ import annotations
@@ -22,6 +29,10 @@ def utc_now() -> str:
         .isoformat()
         .replace("+00:00", "Z")
     )
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
 def canonical(payload: dict[str, Any]) -> str:
@@ -109,6 +120,25 @@ class ReceiptLog:
                 }
             prev = rec["hash"]
         return {"ok": True, "count": len(rows), "tip": prev if rows else GENESIS_PREV}
+
+    def evidence_trail(self) -> dict[str, Any]:
+        """Return the open, inspectable lattice evidence trail for dissenting humans."""
+        rows = self.read()
+        verification = self.verify()
+        appeals = [r for r in rows if r.get("action") in {"appeal", "override"}]
+        dissents = [r for r in rows if r.get("action") == "dissent"]
+        return {
+            "ok": verification["ok"],
+            "dissent_accessible": True,
+            "open_evidence_trail": True,
+            "score_is_source": False,
+            "published_rewritten": False,
+            "verification": verification,
+            "count": len(rows),
+            "appeals_count": len(appeals),
+            "dissents_count": len(dissents),
+            "entries": rows,
+        }
 
 
 def format_rows(rows: Iterable[dict[str, Any]]) -> str:

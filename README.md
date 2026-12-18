@@ -322,3 +322,28 @@ Aziel Eliab. AZAI. https://github.com/AzielEliab/azai. https://azai-download-tra
 Apache-2.0. See [LICENSE](LICENSE).
 
 Forks are welcome and always allowed.
+---
+
+## Addendum (2026-12-18) — J.E.E.V.E.S. Ground-Up Local/Mesh Architecture, Peace → Clarity → Service, and 7-Principle Closures
+
+*Published lines above are preserved verbatim per NO-REWRITE. This dated addendum supersedes earlier Ollama optional-slot and Lamb Lens ordering notes.*
+
+1. **Ollama Removed from Code, Defaults, Tests, and Worker:** AZAI now runs a standalone ground-up **J.E.E.V.E.S.** investigative & ethics core locally (`model=local`) with zero third-party runner dependency.
+2. **Ground-Up Mesh Compute Sharing (`model=mesh`):** When a workload needs more RAM or compute hardware, J.E.E.V.E.S. partitions shards across **AzielEliab/aznet** nodes (device-local hash ledger), matches compute without currency via **AzielEliab/AZExchange** (`preview-match` v0.1 schema), syncs via **AzielEliab/azieltether** (prefer-central / peer-sync-when-down / reconcile-on-restore), and routes operations through **AzielEliab/aziel-runtime** FragGate (`/v1/fraggate/*`, `new_door: false`, `spend: false`). Honesty flags remain explicit everywhere: `local_core_live: true`, `protocol_wired: true`, `fraggate_wired: true`, `new_door: false`, `multi_node_hardware_live: false`, `ground_up_weights_trained: false`, `spend: false`.
+3. **Canonical Lamb Lens Order (2026-12-18):** **Peace → Clarity → Service** (superseding `Service → Clarity → Peace`), enforced in lockstep across `azai/lamb.py` and `workers/download-tracker/src/engine.js`.
+4. **Canonical J.E.E.V.E.S. Charter (verbatim):**
+   - **J — Joy in Order:** Organize complexity without flattening it.
+   - **E — Ethics First:** Capability never outranks restraint.
+   - **E — Empirical Clarity:** Distinguish observation, inference, hypothesis, interpretation and verification.
+   - **V — Voice as Service:** Speak to clarify, not dominate.
+   - **E — Equilibrium:** Hold competing explanations without forcing premature closure.
+   - **S — Stewardship:** Preserve the work, evidence, continuity and truth beyond ego or identity.
+   - **Canonical relationship:** `THE HUMAN IS THE SOURCE. THE CODEX IS THE STRUCTURE. J.E.E.V.E.S. IS THE INSTRUMENT.` Not sovereign. Not the final authority. An assistant to humanity's capacity for independent judgment.
+5. **7-Principle Audit Closures:**
+   - *(1) Investigative capacity without replacing human agency:* structured investigative pipeline with `human_check: true` and `AGENT-NO-SEND: true`.
+   - *(2) Expose bias without claiming immunity:* explicit `bias_immune: false`, framing/source bias signals, and 5-category epistemic tagging (`observation`, `inference`, `hypothesis`, `interpretation`, `verification`).
+   - *(3) Assist ethical reasoning without claiming moral sovereignty:* `SOVEREIGN = False`, structured examinable ethical reasoning, and hash-chained appeal/override records (`/v1/appeal`).
+   - *(4) Preserve evidence without dictating interpretation:* `prompt_hash`, `reply_hash`, and `source_hashes` in every lattice receipt (`score_is_source: false`, `published_rewritten: false`).
+   - *(5) Challenge its creator as readily as anyone:* explicit creator-challenge symmetry (`creator_exempt: false`, `deference_granted: false`) for Aziel Eliab and all operators.
+   - *(6) Make conclusions examinable, not compulsory:* Simple view preserves per-source/model attribution (never hidden) and surfaces competing explanations (Equilibrium).
+   - *(7) Open evidence trail for dissenting humans:* rejected prompts stay out of plaintext transcripts while their SHA-256 `prompt_hash`, examinable reasoning, and dissenting human reviews (`/v1/evidence`, `/v1/dissent`) are hash-chained through the durable lattice ledger.

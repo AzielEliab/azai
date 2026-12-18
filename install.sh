@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # AZAI one-click install. Counted download via this project's Worker.
-# Installs the Python package only. The default core does not require Ollama
-# or model weights. scripts/setup-ollama.sh is optional.
+# Installs the standalone ground-up J.E.E.V.E.S. local/mesh Python package.
 # Usage: curl -fsSL https://azai-download-tracker.vibelock.workers.dev/install.sh | bash
 set -euo pipefail
 
@@ -28,14 +27,11 @@ python -m pip install -U pip
 python -m pip install -e .
 
 echo
-echo "Installed AZAI."
-echo "The default core does not require Ollama or model weights."
+echo "Installed AZAI (J.E.E.V.E.S. ground-up local/mesh core; Lamb Lens: Peace -> Clarity -> Service)."
 echo "Next:"
 echo "  azai ui"
 echo "Then open http://127.0.0.1:8860/"
-echo "Self-check: azai doctor   (green without Ollama)"
-echo
-echo "Optional Ollama slot: scripts/setup-ollama.sh"
-echo "  Then set AZAI_BACKEND=ollama or call model=ollama."
-echo "  The installer does not run that script."
+echo "Self-check: azai doctor"
+echo "Charter:    azai charter"
+echo "Mesh plan:  azai mesh"
 echo "Author: Aziel Eliab."

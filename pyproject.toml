@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "azai"
 version = "0.3.1"
-description = "AZAI: true local AI, a standalone local core with JEEVES (Ask Jeeves research assistant). Does not require Ollama or model weights. OpenAI-compatible local API. Not a hosted paid-key proxy. Jeeves is not sovereign."
+description = "AZAI: true local AI, a ground-up local/mesh investigative core with J.E.E.V.E.S. (Ask Jeeves research assistant). Works with AZNet, AZExchange, AzielTether, and aziel-runtime FragGate. OpenAI-compatible local API. Not a hosted paid-key proxy. J.E.E.V.E.S. is not sovereign."
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Aziel Eliab"}]
@@ -15,7 +15,10 @@ keywords = [
     "jeeves",
     "ask-jeeves",
     "corpus",
-    "ollama",
+    "aznet",
+    "azexchange",
+    "azieltether",
+    "aziel-runtime",
     "true-local-ai",
     "openai-compatible",
     "local",

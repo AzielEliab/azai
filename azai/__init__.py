@@ -1,11 +1,13 @@
-"""AZAI (Aziel Artificial Intelligence).
+"""AZAI (Aziel Artificial Intelligence) — J.E.E.V.E.S. ground-up local/mesh AI.
 
-True local AI: a standalone local core. The default path does not
-require Ollama or model weights. JEEVES is the Ask Jeeves research
-assistant (ethics/assistant layer) and is not sovereign.
-Lamb Lens first — Service → Clarity → Peace; public Corpus posture;
+True local AI: a standalone ground-up local core with J.E.E.V.E.S.
+(Ask Jeeves research assistant & ethics/assistant instrument). Not sovereign.
+Lamb Lens first — Peace → Clarity → Service; public Corpus posture;
 never the operator. OpenAI-compatible local API. Not a hosted paid-key proxy.
-Ollama is an optional slot (AZAI_BACKEND=ollama or model=ollama).
+
+When a workload needs more RAM or compute hardware, J.E.E.V.E.S. partitions
+and coordinates across AZNet, AZExchange, and AzielTether nodes directly or
+through aziel-runtime FragGate (new_door=False, spend=False).
 
 Optional paid GPT/Grok/Venice blend happens on the operator's local
 `azai serve` only. The hosted Worker /v1 is lamb-check ONLY.

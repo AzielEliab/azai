@@ -82,7 +82,7 @@ def test_worker_isolated() -> None:
     assert 'const PROJECT = "azai"' in src
     assert "azai-0.3.1.tar.gz" in src
     assert "true local AI" in src or "true local ai" in src.lower()
-    assert "ollama" in src.lower()
+    assert "j.e.e.v.e.s." in src.lower()
     assert "azai|__total__" in src or 'PROJECT + "|__total__"' in src
     assert "Isolated counter" in src
     assert "env.ASSETS.fetch" in src
@@ -117,7 +117,7 @@ def test_readme_honest_scope() -> None:
     assert "not a new foundation model" in low
     assert "not a kernel" in low
     assert "jeeves is not sovereign" in low
-    assert "ollama" in low
+    assert "j.e.e.v.e.s." in low
     assert "true local" in low
     assert "blank key" in low
     assert "Forks are welcome" in readme

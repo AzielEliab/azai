@@ -24,8 +24,8 @@ from azai.debug import dlog
 from azai.runtime import LambBlocked, Runtime, SealedError, models_payload, resolve_data_dir
 
 _MODEL_BLURB = {
-    "local": "Constitution and guide on this machine (default; no weights)",
-    "ollama": "Optional Ollama slot (AZAI_BACKEND=ollama or model=ollama)",
+    "local": "Ground-up J.E.E.V.E.S. investigative core on this machine (default; no weights)",
+    "mesh": "AZNet / AZExchange / AzielTether / aziel-runtime FragGate compute partition",
     "blend": "gpt, grok, and venice, each answer labeled",
     "gpt": "OpenAI on this machine when OPENAI_API_KEY is set",
     "grok": "xAI on this machine when a Grok key is set",
@@ -37,9 +37,9 @@ def _welcome_text() -> str:
     return (
         f"AZAI {__version__} — ask a question on this machine.\n"
         "\n"
-        "Jeeves answers from the local core on this computer. "
-        "No Ollama and no model weights are required. "
-        "Lamb Lens reads Service, Clarity, and Peace on each turn.\n"
+        "J.E.E.V.E.S. answers from the ground-up local/mesh core on this computer. "
+        "No model weights are required. "
+        "Lamb Lens reads Peace, Clarity, and Service on each turn.\n"
         "\n"
         "Next:\n"
         "  azai ui        Open the app at http://127.0.0.1:8860/\n"
@@ -55,7 +55,7 @@ def _welcome_payload() -> dict:
         "product": "azai",
         "version": __version__,
         "author": "Aziel Eliab",
-        "summary": "Ask a question on this machine. Jeeves answers from the local core. Ollama is optional.",
+        "summary": "Ask a question on this machine. J.E.E.V.E.S. answers from the ground-up local/mesh core.",
         "ui": f"http://{UI_HOST}:{UI_PORT}/",
         "next": ["azai ui", "azai doctor", "azai --help"],
     }
@@ -75,12 +75,14 @@ def _help_text() -> str:
         "\n"
         "Everyday\n"
         "  models          List models\n"
-        "  ollama          See whether the optional Ollama slot is running\n"
+        "  charter         Print the canonical J.E.E.V.E.S. Charter\n"
+        "  mesh            Plan AZNet/AZExchange/AzielTether compute sharding\n"
+        "  evidence        Inspect the open hash-chained lattice evidence trail\n"
         "  version         Print the version\n"
         "\n"
         "Advanced\n"
         "  jeeves          Research-assistant contract\n"
-        "  integrity       Lamb Lens readings: Service, Clarity, Peace\n"
+        "  integrity       Lamb Lens readings: Peace, Clarity, Service\n"
         "  receipts        Show the receipt chain\n"
         "  seal            Lock chat\n"
         "  open            Unlock a sealed runtime\n"
@@ -204,8 +206,19 @@ def _build_parser() -> AzaiArgumentParser:
     p_doc.add_argument("--data", default=None)
     p_doc.add_argument("--json", action="store_true", dest="as_json")
 
-    p_ol = sub.add_parser("ollama", help="See whether the optional Ollama slot is running.")
-    p_ol.add_argument("--json", action="store_true", dest="as_json")
+    p_ch = sub.add_parser("charter", help="Print the canonical J.E.E.V.E.S. Charter.")
+    p_ch.add_argument("--json", action="store_true", dest="as_json")
+
+    p_ev = sub.add_parser("evidence", help="Inspect the open hash-chained lattice evidence trail.")
+    p_ev.add_argument("--data", default=None)
+    p_ev.add_argument("--json", action="store_true", dest="as_json")
+
+    p_ms = sub.add_parser("mesh", help="Plan AZNet/AZExchange/AzielTether compute sharding.")
+    p_ms.add_argument("--message", default="Investigate mesh sharding", help="Prompt to plan.")
+    p_ms.add_argument("--ram-mb", type=int, default=2048, help="Required RAM in MB.")
+    p_ms.add_argument("--compute-units", type=int, default=4, help="Required compute units.")
+    p_ms.add_argument("--data", default=None)
+    p_ms.add_argument("--json", action="store_true", dest="as_json")
 
     p_imp = sub.add_parser("import", help="Import a .txt or JSON conversation.")
     p_imp.add_argument("path", help="Path to .txt or .json")
@@ -351,32 +364,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             print('Try: azai remember --text "note" --confirm', file=sys.stderr)
         return 0 if args.confirm else 2
 
-    if args.cmd == "ollama":
-        from azai.ollama import install_steps, probe
+    if args.cmd == "charter":
+        from azai.jeeves import CHARTER_TEXT, charter_card
 
-        payload = probe()
+        payload = charter_card()
         if args.as_json:
             print(json.dumps(payload, indent=2))
-            return 0
-        url = payload.get("url") or "http://127.0.0.1:11434"
-        model = payload.get("model") or "llama3.2"
-        print("Ollama is an optional slot. The default core does not require it or any weights.")
-        if payload.get("reachable") and payload.get("model_present"):
-            print(f"The slot is ready at {url} with model {model}.")
-            print("Use it with AZAI_BACKEND=ollama or model=ollama.")
-        elif payload.get("reachable"):
-            print(f"The slot is running at {url}. Model {model} is not pulled yet.")
-            print(f"Next, only if you want this slot: ollama pull {model}")
-            if payload.get("steps"):
-                print()
-                print(payload["steps"])
         else:
-            print(f"The slot is not running at {url}. AZAI still answers with model=local.")
-            if payload.get("error"):
-                print(payload["error"])
-            print("Opt in later with scripts/setup-ollama.sh, then AZAI_BACKEND=ollama or model=ollama.")
-            print()
-            print(payload.get("steps") or install_steps())
+            print(CHARTER_TEXT)
+        return 0
+
+    if args.cmd == "evidence":
+        rt = _rt(args)
+        payload = rt.evidence_trail()
+        if args.as_json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"Evidence trail ok={payload['ok']} entries={payload['count']} appeals={payload['appeals_count']} dissents={payload['dissents_count']}")
+        return 0
+
+    if args.cmd == "mesh":
+        rt = _rt(args)
+        plan = rt.plan_mesh(
+            args.message,
+            required_ram_mb=args.ram_mb,
+            required_compute_units=args.compute_units,
+        )
+        if args.as_json:
+            print(json.dumps(plan, indent=2))
+        else:
+            print(f"Mesh plan {plan['job_id']} shards={len(plan['shards'])} needs_mesh={plan['needs_mesh']} satisfied={plan['satisfied']}")
         return 0
 
     if args.cmd == "doctor":
@@ -469,9 +486,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             print(
-                f"Service {lamb.get('service', '—')}  "
+                f"Peace {lamb.get('peace', '—')}  "
                 f"Clarity {lamb.get('clarity', '—')}  "
-                f"Peace {lamb.get('peace', '—')}.",
+                f"Service {lamb.get('service', '—')}.",
                 file=sys.stderr,
             )
             print('Next: rephrase the question, or run azai integrity --text "..."', file=sys.stderr)
